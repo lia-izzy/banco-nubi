@@ -1,0 +1,11 @@
+# Only the page and the files needed to publish it go online; everything else stays on this computer
+/*
+!/.gitignore
+!/README.md
+!/.github/
+!/prototipo/
+
+# System files
+Thumbs.db
+desktop.ini
+.DS_Store
