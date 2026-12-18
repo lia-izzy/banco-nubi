@@ -13,7 +13,7 @@
     --bg:#0b0f1a; --panel:#121828; --panel2:#182035; --line:#26304a; --edge:#5c6a92;
     --text:#e6e9f2; --muted:#a6aec4; --accent:#ffb454;
     --green:#3ddc84; --yellow:#ffd23f; --red:#ff5c5c;
-    --night:rgba(120,140,255,.09);
+    --night:rgba(120,140,255,.16);
     --lamp-bg:#05070d; --lamp-off:#1b2133;
     --m1:#5ab0ff; --m2:#c38bff; --m3:#4fd1c5; --m4:#ff8fa3; --m5:#f6c177;
     --m6:#a8e05f; --m7:#f26df0;
@@ -23,7 +23,7 @@
   html.redlight, body.redlight{
     --bg:#000; --panel:#0d0000; --panel2:#160000; --line:#3a0000; --edge:#b02828;
     --text:#ff5a5a; --muted:#e04040; --accent:#ff2a2a;
-    --green:#ff4a4a; --yellow:#ff4a4a; --red:#ff4a4a; --night:rgba(255,0,0,.09);
+    --green:#ff4a4a; --yellow:#ff4a4a; --red:#ff4a4a; --night:rgba(255,0,0,.16);
     --lamp-bg:#000; --lamp-off:#240000;
     /* Only two or three shades of red: lines are told apart by dash pattern (see MODELS) */
     --m1:#ff3b3b; --m2:#ff6060; --m3:#ff3b3b; --m4:#ff6060; --m5:#c42e2e;
@@ -69,9 +69,10 @@
 
   /* ---------- Traffic light: the only large element ---------- */
   .verdict{display:grid;gap:16px}
-  .lamp{display:flex;justify-content:center;gap:16px;background:var(--lamp-bg);padding:12px;
-    border-radius:99px;border:1px solid var(--line)}
-  .lamp i{width:64px;height:64px;border-radius:50%;background:var(--lamp-off);display:block}
+  .lamp{display:flex;justify-content:center;gap:12px;background:var(--lamp-bg);padding:8px 12px;
+    border-radius:99px;border:1px solid var(--line);justify-self:start}
+  .verdict.demo .lamp{opacity:.35}   /* example data: the light must not look like a real answer */
+  .lamp i{width:44px;height:44px;border-radius:50%;background:var(--lamp-off);display:block}
   .lamp i.on.g{background:var(--green);box-shadow:0 0 22px var(--green)}
   .lamp i.on.y{background:var(--yellow);box-shadow:0 0 22px var(--yellow)}
   .lamp i.on.r{background:var(--red);box-shadow:0 0 22px var(--red)}
@@ -83,8 +84,9 @@
   .fact b{display:block;font-size:18px;color:var(--text);margin-top:2px}
 
   .verdict p.warn,.verdict p.note{margin-top:12px}
+  #vDemo{margin:0 0 12px;color:var(--accent)}
   .verdict p.note{color:var(--muted)}
-  .warn{padding:10px 12px;border:1px solid var(--accent);border-radius:10px}
+  .warn{padding:8px 12px;font-size:15px;border:1px solid var(--line);border-left:3px solid var(--accent);border-radius:10px}
   .warn[hidden]{display:none}
   details{margin-top:8px;font-size:15px;color:var(--muted)}
   summary{cursor:pointer;color:var(--text);padding:11px 0;min-height:44px}
@@ -140,7 +142,7 @@
     .actions{display:flex;align-items:center}
     .actions .badge{position:static;order:-1}
     .verdict{grid-template-columns:auto minmax(0,1fr);gap:24px;align-items:center}
-    .lamp{flex-direction:column;border-radius:60px}
+    .lamp{flex-direction:column;border-radius:60px;justify-self:auto;padding:12px}
     .lamp i{width:56px;height:56px}
     .diary{grid-template-columns:repeat(2,minmax(0,1fr))}
   }
@@ -168,6 +170,7 @@
     <div class="verdict">
       <div class="lamp" aria-hidden="true"><i class="r"></i><i class="y"></i><i class="g"></i></div>
       <div>
+        <p class="warn" id="vDemo" hidden>Dati di esempio: non sono previsioni vere.</p>
         <h3 id="vTitle">…</h3>
         <p id="vWhy"></p>
         <p class="warn" id="vDew" hidden></p>
@@ -180,7 +183,7 @@
   <!-- 2. Cloud bench -->
   <section aria-labelledby="t2">
     <h2 id="t2">Nuvole · oggi e domani</h2>
-    <p class="note" style="margin:0 0 12px">Più una linea è bassa, più il cielo è libero. Tocca un modello per nasconderlo o mostrarlo.</p>
+    <p class="note" style="margin:0 0 12px">Più una linea è bassa, più il cielo è libero. Per leggere meglio ne mostro 3 su 7: tocca un modello per aggiungerlo o toglierlo.</p>
     <div class="legend" id="legend" role="group" aria-label="Modelli da mostrare nei grafici"></div>
     <div id="charts"></div>
     <p class="note">Tocca un grafico, o scorri il dito in orizzontale, per leggere i valori ora per ora.</p>
@@ -274,7 +277,9 @@ const MIN_NIGHT_HOURS = 7;
 // Nights with a forecast a model needs before it can be ranked in the diary
 const MIN_RANK_NIGHTS = 3;
 
-const state = { site: SITES[0], data:null, full:null, source:'demo', hidden:new Set(), sky:null, quality:0 };
+// Few lines read better: three different model families at first, the rest on request
+const SHOWN_AT_START = ['italia_meteo_arpae_icon_2i','meteofrance_arome_france_hd','ecmwf_ifs025'];
+const state = { site: SITES[0], data:null, full:null, source:'demo', hidden:new Set(MODELS.map(m=>m.id).filter(id=>!SHOWN_AT_START.includes(id))), sky:null, quality:0 };
 const css = v => getComputedStyle(document.body).getPropertyValue(v).trim();
 const $ = id => document.getElementById(id);
 
@@ -470,12 +475,14 @@ function renderVerdict(v){
     if(v.fog == null) why += ' Mancano i dati per stimare la nebbia.';
     if(v.excluded.length) why += ` Esclusi per dati incompleti: ${v.excluded.map(label).join(', ')}.`;
   }
-  if(state.source === 'demo') why = 'Attenzione: sono dati di esempio, non previsioni vere. ' + why;
+  const demo = state.source === 'demo';
+  $('vDemo').hidden = !demo;
+  document.querySelector('.verdict').classList.toggle('demo', demo);
   $('vWhy').textContent = why;
   // Dew warning: text only, it never changes the colour of the light
   const dew = (v.level === 'g' || v.level === 'y') && v.minSpread != null && v.minSpread < DEW_WARN;
   $('vDew').hidden = !dew;
-  $('vDew').textContent = dew ? `Possibile condensa sulle ottiche: almeno un modello scende a ${degrees(v.minSpread)} dal punto di rugiada. Porta le fasce anticondensa.` : '';
+  $('vDew').textContent = dew ? `Possibile condensa: uno scarto di ${degrees(v.minSpread)} dalla rugiada. Porta le fasce anticondensa.` : '';
   $('vFacts').innerHTML = [
     ['Modelli usati', v.n+' su '+MODELS.length],
     ['Differenza tra modelli', v.disagree==null ? 'n.d.' : Math.round(v.disagree)+' punti'],
@@ -517,6 +524,9 @@ function lineChart({series, yMin=0, yMax=100, unit='%', height=150, bands=[], wi
   let i0=null;
   state.data.time.forEach((t,i)=>{ if(isNight(t)&&i0===null) i0=i; if((!isNight(t)||i===n-1)&&i0!==null){
     s += `<rect x="${x(i0)}" y="${T}" width="${x(i)-x(i0)}" height="${H-T-B}" fill="${css('--night')}"/>`; i0=null; }});
+  const nowI = state.data.time.indexOf(romeNow().slice(0,13)+':00');
+  if(nowI >= 0) s += `<line x1="${x(nowI)}" x2="${x(nowI)}" y1="${T}" y2="${H-B}" stroke="${css('--accent')}" stroke-width="1.5" stroke-dasharray="4 3"/>
+    <text x="${x(nowI)+4}" y="${T+11}" style="fill:${css('--accent')}">ora</text>`;
   bands.forEach(b => s += `<rect x="${L}" y="${y(b.to)}" width="${W-L-R}" height="${y(b.from)-y(b.to)}" fill="${b.color}" opacity=".16"/>`);
   [yMin,(yMin+yMax)/2,yMax].forEach(v => s += `<line x1="${L}" x2="${W-R}" y1="${y(v)}" y2="${y(v)}" stroke="${css('--line')}"/>
     <text x="${L-6}" y="${y(v)+4}" text-anchor="end">${Math.round(v)}${unit}</text>`);
@@ -562,7 +572,7 @@ function renderCharts(){
       bands:[{from:0,to:2,color:css('--red')}] })}</div>
     <div class="chart" data-layer="fog">
     <div class="ttl"><span>Punteggio nebbia (0–100)</span><span>media dei modelli, stima sperimentale</span></div>
-    ${lineChart({ width, height: height-30, title:'Punteggio nebbia', unit:'', series:[{color:css('--accent'), width:3, values: state.data.time.map((_,i)=> avg(known(ms.map(m=>fogRisk(state.data.models[m.id],i)))))}] })}</div>`;
+    ${lineChart({ width, height: height-30, title:'Punteggio nebbia', unit:'', series:[{color:css('--accent'), width:3, values: state.data.time.map((_,i)=> avg(known(Object.values(state.data.models).map(h=>fogRisk(h,i)))))}] })}</div>`;
   bindTips();
 }
 

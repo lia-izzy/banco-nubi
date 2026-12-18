@@ -1,0 +1,820 @@
+<!doctype html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Banco Nubi</title>
+<meta name="description" content="Nuvole e nebbia per stanotte, secondo più modelli meteo">
+<meta name="theme-color" id="themeColor">
+<link rel="icon" href="data:,">
+<style>
+  :root{
+    color-scheme:dark;
+    --bg:#0b0f1a; --panel:#121828; --panel2:#182035; --line:#26304a; --edge:#5c6a92;
+    --text:#e6e9f2; --muted:#a6aec4; --accent:#ffb454;
+    --green:#3ddc84; --yellow:#ffd23f; --red:#ff5c5c;
+    --night:rgba(120,140,255,.16);
+    --lamp-bg:#05070d; --lamp-off:#1b2133;
+    --m1:#5ab0ff; --m2:#c38bff; --m3:#4fd1c5; --m4:#ff8fa3; --m5:#f6c177;
+    --m6:#a8e05f; --m7:#f26df0;
+  }
+  /* Red-light mode: preserves night vision at the telescope.
+     The class is set on <html> too, so scrollbar and page canvas turn red as well. */
+  html.redlight, body.redlight{
+    /* Pure red only (#RR0000): green and blue channels are always zero.
+       Text #ff0000 ≈ 5:1 on black, borders #c00000 ≈ 3:1; darker reds only for grids and fills.
+       Hierarchy comes from size and weight, not from brightness. */
+    --bg:#000; --panel:#0a0000; --panel2:#140000; --line:#400000; --edge:#c00000;
+    --text:#ff0000; --muted:#ee0000; --accent:#ff0000;
+    --green:#ff0000; --yellow:#ff0000; --red:#ff0000; --night:rgba(255,0,0,.16);
+    --lamp-bg:#000; --lamp-off:#2a0000;
+    /* Only two or three shades of red: lines are told apart by dash pattern (see MODELS) */
+    --m1:#ff0000; --m2:#e00000; --m3:#ff0000; --m4:#e00000; --m5:#c00000;
+    --m6:#c00000; --m7:#ff0000;
+  }
+  /* Red light: the save button is outlined, not a full bright block */
+  html.redlight button.primary{background:var(--panel2);color:var(--accent);border:2px solid var(--accent)}
+
+  /* ---------- Base (phone first) ---------- */
+  *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+  html{color:var(--text);scrollbar-color:var(--edge) var(--bg);-webkit-text-size-adjust:100%;text-size-adjust:100%}
+  body{margin:0;background:var(--bg);color:var(--text);overflow-wrap:break-word;
+    font:17px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+  ::selection{background:var(--accent);color:var(--bg)}
+  .wrap{max-width:1100px;margin:0 auto;padding:12px}
+  section{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:16px 12px;margin-bottom:12px}
+  h1{font-size:24px;line-height:1.2;margin:0}
+  h1 small{display:block;font-size:15px;line-height:1.4;color:var(--muted);font-weight:400;margin-top:4px}
+  h2{font-size:18px;line-height:1.3;margin:0 0 12px;font-weight:600}
+  .note{font-size:15px;color:var(--muted);margin:12px 0 0}
+  .label{margin:16px 0 8px;font-weight:600}
+
+  /* ---------- One button system ---------- */
+  button{font:inherit;font-size:16px;line-height:1.25;color:var(--text);background:var(--panel2);
+    border:1px solid var(--edge);border-radius:10px;min-height:48px;min-width:48px;padding:8px 10px;
+    cursor:pointer;touch-action:manipulation}
+  button:active{border-color:var(--accent)}
+  button[aria-pressed="true"]{border-color:var(--accent);color:var(--accent);box-shadow:inset 0 0 0 2px var(--accent);font-weight:600}
+  button.primary{background:var(--accent);border-color:var(--accent);color:var(--bg);font-weight:700}
+  button:disabled{cursor:default;border-style:dashed}
+  :focus-visible{outline:3px solid var(--accent);outline-offset:2px}
+  :focus:not(:focus-visible){outline:none}   /* the browser's own ring on a tapped chart is white */
+  @media (hover:hover){ button:not(:disabled):hover{border-color:var(--accent)} }
+
+  /* ---------- Header ---------- */
+  header{margin-bottom:12px;position:relative}
+  .controls{display:grid;gap:8px;margin-top:12px}
+  .sites{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+  .sites button{padding:8px 4px;font-size:15px}
+  .actions{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+  .badge{position:absolute;top:2px;right:0;   /* phone: beside the title, saves a row */
+    font-size:14px;padding:4px 12px;border-radius:99px;border:1px solid var(--line);color:var(--muted)}
+  .badge.live{color:var(--green);border-color:var(--green)}
+  .badge.demo{color:var(--accent);border-color:var(--accent)}
+
+  /* ---------- Traffic light: the only large element ---------- */
+  .verdict{display:grid;gap:16px}
+  .lamp{display:flex;justify-content:center;gap:12px;background:var(--lamp-bg);padding:8px 12px;
+    border-radius:99px;border:1px solid var(--line);justify-self:start}
+  .verdict.demo .lamp{opacity:.35}   /* example data: the light must not look like a real answer */
+  .lamp i{width:44px;height:44px;border-radius:50%;background:var(--lamp-off);display:block}
+  .lamp i.on.g{background:var(--green);box-shadow:0 0 22px var(--green)}
+  .lamp i.on.y{background:var(--yellow);box-shadow:0 0 22px var(--yellow)}
+  .lamp i.on.r{background:var(--red);box-shadow:0 0 22px var(--red)}
+  .verdict h3{margin:0 0 8px;font-size:28px;line-height:1.2}
+  .verdict p{margin:0;color:var(--text)}
+  .facts{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin-top:16px}
+  .fact{background:var(--panel2);border:1px solid var(--line);border-radius:10px;padding:8px 10px;
+    font-size:14px;line-height:1.35;color:var(--muted)}
+  .fact b{display:block;font-size:18px;color:var(--text);margin-top:2px}
+
+  .verdict p.warn,.verdict p.note{margin-top:12px}
+  #vDemo{margin:0 0 12px;color:var(--accent)}
+  .verdict p.note{color:var(--muted)}
+  .warn{padding:8px 12px;font-size:15px;border:1px solid var(--line);border-left:3px solid var(--accent);border-radius:10px}
+  .warn[hidden]{display:none}
+  details{margin-top:8px;font-size:15px;color:var(--muted)}
+  summary{cursor:pointer;color:var(--text);padding:11px 0;min-height:44px}
+  details p{margin:0 0 8px}
+
+  /* ---------- Charts ---------- */
+  .legend{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin-bottom:16px}
+  .legend button{display:flex;align-items:center;gap:8px;text-align:left;font-size:14px;padding:6px 8px}
+  /* In the legend "pressed" means visible: no bold, so labels do not reflow */
+  .legend button[aria-pressed="true"]{color:var(--text);box-shadow:none;border-color:var(--edge);font-weight:400}
+  .legend button[aria-pressed="false"]{color:var(--muted);background:transparent;border-color:var(--line)}
+  .legend button[aria-pressed="false"] .sw{opacity:.25}
+  .legend button:disabled span{text-decoration:line-through}
+  .sw{flex:none;width:36px;height:10px;display:inline-block;vertical-align:middle}
+  .chart{margin-bottom:16px}
+  .chart .ttl{display:flex;flex-wrap:wrap;justify-content:space-between;column-gap:12px;font-size:15px;line-height:1.35;margin-bottom:4px}
+  .chart .ttl span+span{color:var(--muted);font-size:14px}
+  /* pan-y: vertical swipes keep scrolling the page, horizontal drags move the tooltip */
+  .chart svg{display:block;width:100%;touch-action:pan-y pinch-zoom;cursor:crosshair;
+    -webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
+  .chart svg text{font-size:13px;fill:var(--muted)}
+  .tip{position:fixed;pointer-events:none;background:var(--panel2);border:1px solid var(--edge);
+    border-radius:10px;padding:8px 10px;font-size:14px;line-height:1.45;display:none;z-index:10;
+    width:min(280px,calc(100vw - 16px))}
+  .tip .row{display:flex;align-items:center;gap:6px}
+  .tip .row span{flex:1;min-width:0}
+  .tip .sw{width:30px}
+
+  /* ---------- Diary ---------- */
+  .diary{display:grid;grid-template-columns:minmax(0,1fr);gap:24px}
+  .diary .note:first-child{margin-top:0}
+  .seg{display:grid;grid-template-columns:repeat(auto-fit,minmax(86px,1fr));gap:8px}
+  .stars{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:8px}
+  .stars button{font-size:26px;line-height:1;padding:0;min-width:0;color:var(--muted)}
+  .stars button.sel{color:var(--accent);border-color:var(--accent)}
+  .save{display:grid;gap:8px;margin-top:16px}
+  #saveMsg:empty{display:none}
+  .entries{max-height:320px;overflow:auto;font-size:15px}
+  .entries div{display:grid;grid-template-columns:1fr 1fr auto;gap:8px;padding:10px 0;border-bottom:1px solid var(--line)}
+  footer{font-size:14px;color:var(--muted);text-align:center;padding:8px 0 24px}
+  footer a{color:var(--muted);padding:13px 4px}   /* inline padding: 44px tap area, same line spacing */
+
+  /* ---------- Wider screens ---------- */
+  @media (min-width:600px){
+    .wrap{padding:16px}
+    section{padding:20px;margin-bottom:16px}
+    .legend{grid-template-columns:repeat(4,minmax(0,1fr))}
+    .facts{grid-template-columns:repeat(4,minmax(0,1fr))}
+    .save{grid-template-columns:1fr 1fr}
+  }
+  @media (min-width:760px){
+    .controls{grid-template-columns:minmax(0,1fr) auto;align-items:center}
+    .actions{display:flex;align-items:center}
+    .actions .badge{position:static;order:-1}
+    .verdict{grid-template-columns:auto minmax(0,1fr);gap:24px;align-items:center}
+    .lamp{flex-direction:column;border-radius:60px;justify-self:auto;padding:12px}
+    .lamp i{width:56px;height:56px}
+    .diary{grid-template-columns:repeat(2,minmax(0,1fr))}
+  }
+</style>
+<script>
+  // Apply the saved red-light choice before the page is drawn: no blue flash on reload
+  try {
+    if(localStorage.getItem('banconubi.redlight') === '1'){
+      document.documentElement.classList.add('redlight');
+      document.getElementById('themeColor').content = getComputedStyle(document.documentElement).getPropertyValue('--bg').trim();
+    }
+  } catch {}
+</script>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <h1>Banco Nubi <small>Nuvole e nebbia per stanotte, secondo più modelli meteo</small></h1>
+    <div class="controls">
+      <!-- Buttons, not a <select>: the system drop-down list would be white in red-light mode -->
+      <div class="sites" id="sites" role="group" aria-label="Luogo di osservazione"></div>
+      <div class="actions">
+        <span id="srcBadge" class="badge" role="status">…</span>
+        <button type="button" id="reload" title="Scarica di nuovo le previsioni">↻ Aggiorna</button>
+        <button type="button" id="redBtn" aria-pressed="false" title="Modalità luce rossa per non perdere l'adattamento al buio">● Luce rossa</button>
+      </div>
+    </div>
+  </header>
+
+  <main>
+  <!-- 1. Traffic light: the key moment -->
+  <section aria-labelledby="t1">
+    <h2 id="t1">Stanotte si esce?</h2>
+    <div class="verdict">
+      <div class="lamp" aria-hidden="true"><i class="r"></i><i class="y"></i><i class="g"></i></div>
+      <div>
+        <p class="warn" id="vDemo" hidden>Dati di esempio: non sono previsioni vere.</p>
+        <h3 id="vTitle">…</h3>
+        <p id="vWhy"></p>
+        <p class="warn" id="vDew" hidden></p>
+        <div class="facts" id="vFacts"></div>
+        <p class="note">Regole sperimentali, ancora in fase di verifica: confrontale sempre con il cielo vero.</p>
+      </div>
+    </div>
+  </section>
+
+  <!-- 2. Cloud bench -->
+  <section aria-labelledby="t2">
+    <h2 id="t2">Nuvole · oggi e domani</h2>
+    <p class="note" style="margin:0 0 12px">Più una linea è bassa, più il cielo è libero. Per leggere meglio ne mostro 3 su 7: tocca un modello per aggiungerlo o toglierlo.</p>
+    <div class="legend" id="legend" role="group" aria-label="Modelli da mostrare nei grafici"></div>
+    <div id="charts"></div>
+    <p class="note">Tocca un grafico, o scorri il dito in orizzontale, per leggere i valori ora per ora.</p>
+    <details>
+      <summary>Come leggere i grafici</summary>
+      <p>Nubi basse: fino a 3 km, nebbia compresa. Medie: da 3 a 8 km. Alte: oltre 8 km.</p>
+      <p>Le fasce chiare sono le ore che il semaforo considera (21–6). Non corrispondono al buio astronomico.</p>
+      <p>I modelli non calcolano le nubi allo stesso modo: IFS le ricava dall'umidità, ICON e AROME le simulano direttamente. Una parte delle differenze dipende dal metodo, non dal meteo.</p>
+      <p>AIFS (intelligenza artificiale) calcola un valore ogni 6 ore: le ore in mezzo sono interpolate.</p>
+      <p>Se una linea si interrompe, mancano i dati.</p>
+    </details>
+  </section>
+
+  <!-- 3. Fog / dew -->
+  <section aria-labelledby="t3">
+    <h2 id="t3">Nebbia e condensa</h2>
+    <div id="fogChart"></div>
+    <p class="note">Quando lo scarto tra temperatura e punto di rugiada scende sotto i 2 °C, le lenti possono appannarsi: porta le fasce anticondensa.</p>
+    <details>
+      <summary>Come è calcolato il punteggio nebbia</summary>
+      <p>È una nostra stima sperimentale da 0 a 100, non una probabilità. Cresce con scarto dalla rugiada piccolo, vento debole, umidità alta e molte nubi basse.</p>
+    </details>
+  </section>
+
+  <!-- 4. Diary -->
+  <section aria-labelledby="t4">
+    <h2 id="t4">Diario della serata</h2>
+    <div class="diary">
+      <div>
+        <p class="note">Com'era davvero il cielo? Annotalo: la pagina lo confronta con le previsioni dei modelli.</p>
+        <p class="label" id="skyLabel">Cielo osservato</p>
+        <div class="seg" id="skySeg" role="group" aria-labelledby="skyLabel">
+          <button type="button" data-v="sereno" aria-pressed="false">Sereno</button>
+          <button type="button" data-v="velato" aria-pressed="false">Velato</button>
+          <button type="button" data-v="parziale" aria-pressed="false">A tratti</button>
+          <button type="button" data-v="coperto" aria-pressed="false">Coperto</button>
+          <button type="button" data-v="nebbia" aria-pressed="false">Nebbia</button>
+        </div>
+        <p class="label" id="starsLabel">Qualità della serata</p>
+        <div class="stars" id="stars" role="group" aria-labelledby="starsLabel"></div>
+        <div class="save">
+          <button type="button" id="saveEntry" class="primary">Salva serata</button>
+          <button type="button" id="exportCsv">Scarica diario (CSV)</button>
+        </div>
+        <p class="note" id="saveMsg" role="status"></p>
+      </div>
+      <div>
+        <p class="note">Serate salvate (solo in questo browser)</p>
+        <div class="entries" id="entries"></div>
+        <p class="note" id="bestModel"></p>
+      </div>
+    </div>
+  </section>
+  </main>
+
+  <footer>
+    Dati meteo: <a href="https://open-meteo.com/" target="_blank" rel="noopener">Open-Meteo.com</a> (CC BY 4.0), modelli ARPAE/ItaliaMeteo, DWD, Météo-France, ECMWF.
+    Prototipo non commerciale.
+  </footer>
+</div>
+<div class="tip" id="tip"></div>
+
+<script>
+// ---------- Config ----------
+// ASSUMPTION: Torre del Sole coordinates are approximate (Brembate di Sopra, BG).
+const SITES = [
+  { id:'torre', name:'Torre del Sole (Brembate di Sopra)', short:'Torre del Sole', lat:45.717, lon:9.580 },
+  { id:'bergamo', name:'Bergamo', short:'Bergamo', lat:45.69, lon:9.67 },
+  { id:'cremona', name:'Po vicino a Cremona', short:'Po (Cremona)', lat:45.13, lon:10.02 },
+];
+// Model ids checked against the live API on 2026-12-03 (docs/verifica-modelli.md).
+// dash: SVG dash pattern used in red-light mode, where colours alone cannot separate the lines.
+// Each is fetched separately so one wrong id doesn't break the rest. Append new models at the end (CSV column order).
+const MODELS = [
+  { id:'italia_meteo_arpae_icon_2i', label:'ICON-2I (ARPAE)', color:'--m1', dash:'' },
+  { id:'icon_d2', label:'ICON-D2 (DWD)', color:'--m2', dash:'9 4' },
+  { id:'icon_eu', label:'ICON-EU (DWD)', color:'--m3', dash:'2 3' },
+  { id:'meteofrance_arome_france_hd', label:'AROME HD', color:'--m4', dash:'12 3 2 3' },
+  { id:'ecmwf_ifs025', label:'IFS 0.25 (ECMWF)', color:'--m5', dash:'5 3' },
+  { id:'meteofrance_arpege_europe', label:'ARPEGE Europa', color:'--m6', dash:'12 3 2 3 2 3' },
+  { id:'ecmwf_aifs025_single', label:'AIFS (ECMWF)', color:'--m7', dash:'18 6' },
+];
+const LAYERS = [
+  { key:'cloud_cover_high', label:'Nubi alte (> 8 km)' },
+  { key:'cloud_cover_mid',  label:'Nubi medie (3–8 km)' },
+  { key:'cloud_cover_low',  label:'Nubi basse e nebbia (< 3 km)' },
+];
+const HOURLY = 'cloud_cover_low,cloud_cover_mid,cloud_cover_high,temperature_2m,dew_point_2m,relative_humidity_2m,wind_speed_10m';
+// A model votes on a night only with at least this many valid hours out of 10 (SPEC §4.1)
+const MIN_NIGHT_HOURS = 7;
+// Nights with a forecast a model needs before it can be ranked in the diary
+const MIN_RANK_NIGHTS = 3;
+
+// Few lines read better: three different model families at first, the rest on request
+const SHOWN_AT_START = ['italia_meteo_arpae_icon_2i','meteofrance_arome_france_hd','ecmwf_ifs025'];
+const state = { site: SITES[0], data:null, full:null, source:'demo', hidden:new Set(MODELS.map(m=>m.id).filter(id=>!SHOWN_AT_START.includes(id))), sky:null, quality:0 };
+const css = v => getComputedStyle(document.body).getPropertyValue(v).trim();
+const $ = id => document.getElementById(id);
+
+// ---------- Data ----------
+// Open-Meteo answers 429 "Too many concurrent requests" when all models are asked at once
+const MAX_PARALLEL = 3;
+let active = 0;
+const queue = [];
+async function limitedFetch(url){
+  while(active >= MAX_PARALLEL) await new Promise(free => queue.push(free));
+  active++;
+  try { return await fetch(url); }
+  finally { active--; queue.shift()?.(); }
+}
+// One more attempt if the service is momentarily busy
+async function fetchRetry(url){
+  const r = await limitedFetch(url);
+  if(r.status !== 429 && r.status !== 503) return r;
+  await new Promise(done => setTimeout(done, 1500));
+  return limitedFetch(url);
+}
+
+async function fetchModel(site, model){
+  const url = `https://api.open-meteo.com/v1/forecast?latitude=${site.lat}&longitude=${site.lon}`+
+    `&hourly=${HOURLY}&models=${model.id}&past_days=1&forecast_days=2&timezone=Europe%2FRome`;
+  const r = await fetchRetry(url);
+  if(!r.ok) throw new Error(r.status);
+  const j = await r.json();
+  const h = j.hourly;
+  // Model outside its domain returns nulls: unavailable if no hour has all three cloud layers
+  if(!h || h.time.every((_,i) => hourCover(h,i) === null)) return null;
+  return h;
+}
+
+async function loadLive(site){
+  const results = await Promise.allSettled(MODELS.map(m => fetchModel(site, m)));
+  const out = { time:null, models:{} };
+  results.forEach((r,i) => {
+    if(r.status === 'fulfilled' && r.value){
+      out.time = out.time || r.value.time;
+      out.models[MODELS[i].id] = r.value;
+    }
+  });
+  if(!out.time) throw new Error('no model available');
+  return out;
+}
+
+// Deterministic fake data so the prototype always shows something
+function demoData(site){
+  let seed = Math.round(site.lat*1000 + site.lon*100);
+  const rnd = () => (seed = (seed*16807) % 2147483647) / 2147483647;
+  // Same shape as the live API: Rome local time, from yesterday 00:00, 72 hours
+  const now = romeNow(), first = addDays(now.slice(0,10), -1);
+  const time = Array.from({length:72}, (_,i) => `${addDays(first, Math.floor(i/24))}T${String(i%24).padStart(2,'0')}:00`);
+  const nowIdx = 24 + +now.slice(11,13);
+  const models = {};
+  MODELS.forEach((m,mi) => {
+    const v5 = mi % 5;                            // keeps extra models within the same range
+    const shift = (v5-2)*2.5 + rnd()*2;           // models disagree on frontal timing
+    const highBias = m.id.startsWith('ecmwf_ifs') ? 25 : 0; // IFS "humidity-derived" high clouds
+    const h = { cloud_cover_low:[], cloud_cover_mid:[], cloud_cover_high:[],
+      temperature_2m:[], dew_point_2m:[], relative_humidity_2m:[], wind_speed_10m:[] };
+    time.forEach((t,i) => {
+      const hr = i%24, k = i - nowIdx;                      // k = hours from now
+      const front = Math.exp(-Math.pow((k-30-shift)/6,2));   // front arriving tomorrow
+      const clearing = Math.max(0, 1 - Math.max(0,k-2-shift*0.5)/6);  // clouds leaving tonight
+      const night = (hr>=21||hr<=7) ? 1 : 0;
+      const clamp = v => Math.max(0, Math.min(100, Math.round(v)));
+      const temp = 6 + 5*Math.sin((hr-9)/24*2*Math.PI) + rnd();
+      const spread = Math.max(0.3, 3.5 - night*2.4 + 2*front + rnd()*0.8 + v5*0.15);
+      h.cloud_cover_high.push(clamp(70*clearing + 80*front + highBias*night*0.6 + rnd()*15));
+      h.cloud_cover_mid.push(clamp(50*clearing + 90*front + rnd()*10));
+      h.cloud_cover_low.push(clamp(30*clearing + 60*front + (spread<1.2 ? 55 : 0) + rnd()*8));
+      h.temperature_2m.push(+temp.toFixed(1));
+      h.dew_point_2m.push(+(temp-spread).toFixed(1));
+      h.relative_humidity_2m.push(clamp(100 - spread*7));
+      h.wind_speed_10m.push(+(2 + 12*front + rnd()*3).toFixed(1));
+    });
+    models[m.id] = h;
+  });
+  delete models['icon_d2']; // simulate a model that doesn't cover the site
+  return { time, models };
+}
+
+// ---------- Logic ----------
+const isNight = t => { const h = +t.slice(11,13); return h>=21 || h<=6; };
+
+// Current time in Rome as "YYYY-MM-DDTHH:MM", same format as the API (any device timezone)
+const romeNow = (d = new Date()) => d.toLocaleString('sv-SE', { timeZone:'Europe/Rome' }).slice(0,16).replace(' ','T');
+const addDays = (day, n) => new Date(Date.parse(day+'T00:00Z') + n*86400e3).toISOString().slice(0,10);
+
+// A night is named after the evening it starts: 21:00 of that day to 06:00 of the next
+function nightIdx(time, day){
+  const from = `${day}T21:00`, to = `${addDays(day,1)}T06:00`;
+  return time.map((t,i) => t>=from && t<=to ? i : -1).filter(i => i>=0);
+}
+// Traffic light: the night in progress (until 06:59), otherwise the coming one
+function tonightDay(now = romeNow()){
+  const day = now.slice(0,10);
+  return +now.slice(11,13) <= 6 ? addDays(day,-1) : day;
+}
+// Diary: the night being logged. From 18:00 it is this evening, before that it is last night
+function diaryDay(now = romeNow()){
+  const day = now.slice(0,10);
+  return +now.slice(11,13) >= 18 ? day : addDays(day,-1);
+}
+
+// Missing values come as null, which arithmetic would silently read as 0
+const has = (h, i, keys) => keys.every(k => h[k]?.[i] != null);
+const spreadAt = (h, i) => has(h,i,['temperature_2m','dew_point_2m']) ? h.temperature_2m[i] - h.dew_point_2m[i] : null;
+
+// null when any input is missing
+function fogRisk(h, i){
+  if(!has(h,i,['temperature_2m','dew_point_2m','wind_speed_10m','relative_humidity_2m','cloud_cover_low'])) return null;
+  const sp = h.temperature_2m[i] - h.dew_point_2m[i];
+  let s = 0;
+  if(sp < 1) s += 45; else if(sp < 2) s += 30; else if(sp < 3) s += 12;
+  if(h.wind_speed_10m[i] < 5) s += 20; else if(h.wind_speed_10m[i] < 10) s += 8;
+  if(h.relative_humidity_2m[i] >= 95) s += 20; else if(h.relative_humidity_2m[i] >= 90) s += 10;
+  if(h.cloud_cover_low[i] > 60) s += 15;
+  return Math.min(100, s);
+}
+
+// Cloud cover used for one hour (SPEC §4). null when any layer is missing: an unknown layer is not a clear one
+const hourCover = (h, i) => has(h,i,['cloud_cover_low','cloud_cover_mid','cloud_cover_high'])
+  ? Math.max(h.cloud_cover_low[i], h.cloud_cover_mid[i], h.cloud_cover_high[i]*0.8) : null;
+
+const known = a => a.filter(v => v != null);
+// Valid values of one quantity over the night, or null if there are too few to count
+function nightValues(h, idx, fn){
+  const a = known(idx.map(i => fn(h,i)));
+  return a.length >= MIN_NIGHT_HOURS ? a : null;
+}
+
+// With an even count, the median is the mean of the two central values
+const medianOf = a => { const s = [...a].sort((x,y)=>x-y), m = s.length >> 1;
+  return s.length % 2 ? s[m] : (s[m-1] + s[m]) / 2; };
+
+function verdict(d, day = tonightDay()){
+  const idx = nightIdx(d.time, day);
+  const perModel = Object.keys(d.models).map(id => {
+    const h = d.models[id];
+    const cover = nightValues(h, idx, hourCover);
+    const fog = nightValues(h, idx, fogRisk);
+    const spread = nightValues(h, idx, spreadAt);
+    return { id, cover: cover && avg(cover), fog: fog && Math.max(...fog), spread: spread && Math.min(...spread) };
+  });
+  // Each quantity is voted only by the models that have enough data for it
+  const voters = perModel.filter(p => p.cover != null);
+  const covers = voters.map(p => p.cover).sort((a,b)=>a-b);
+  const median = covers.length ? medianOf(covers) : null;
+  const disagree = covers.length > 1 ? covers[covers.length-1] - covers[0] : null;
+  const fog = avg(known(perModel.map(p=>p.fog)));
+  const spreads = known(perModel.map(p=>p.spread));
+  const minSpread = spreads.length ? Math.min(...spreads) : null;
+  // level null = no verdict. Without fog data a night is never green
+  let level = null;
+  if(median != null){
+    level = 'y';
+    if(median < 25 && fog != null && fog < 50) level = 'g';
+    if(median > 60 || fog >= 70) level = 'r';
+  }
+  const best = voters.length ? voters.reduce((a,b)=> a.cover<b.cover?a:b) : null;
+  const worst = voters.length ? voters.reduce((a,b)=> a.cover>b.cover?a:b) : null;
+  const excluded = perModel.filter(p => p.cover == null).map(p => p.id);
+  return { idx, from: d.time[idx[0]], to: d.time[idx.at(-1)], level, median, disagree, fog, minSpread, best, worst, excluded, n: voters.length };
+}
+const avg = a => a.length ? a.reduce((s,v)=>s+v,0)/a.length : null;
+const label = id => MODELS.find(m=>m.id===id)?.label ?? id;
+const degrees = v => v.toFixed(1).replace('.', ',') + ' °C';   // Italian decimal comma
+// Below this temperature - dew point gap the optics may fog (SPEC §4.1)
+const DEW_WARN = 2;
+
+// ---------- Render ----------
+function renderVerdict(v){
+  document.querySelectorAll('.lamp i').forEach(el => el.classList.toggle('on', el.classList.contains(v.level)));
+  // Yellow title names the actual reason for doubt
+  const yTitle = v.median < 25 && v.fog == null ? 'Cielo pulito, ma nebbia non valutabile'
+    : v.median < 25 && v.fog >= 50 ? 'Cielo pulito, ma rischio nebbia'
+    : v.disagree > 35 ? 'Forse: i modelli non concordano' : 'Forse: serata incerta';
+  const titles = { g:'Sì, buona serata', y:yTitle, r:'Meglio restare a casa' };
+  $('vTitle').textContent = titles[v.level] ?? 'Dati insufficienti per stanotte';
+  let why;
+  if(v.level === null){
+    why = 'Nessun modello ha abbastanza ore di previsione per stanotte. Riprova più tardi con ↻ Aggiorna.';
+  } else {
+    why = `Nubi previste: ${Math.round(v.median)}% di cielo coperto, dalle ${v.from.slice(11,16)} del ${v.from.slice(8,10)}/${v.from.slice(5,7)} alle ${v.to.slice(11,16)}. `;
+    why += v.n === 1 ? `Solo ${label(v.best.id)} ha dati sufficienti: nessun confronto possibile.`
+      : v.disagree > 35
+        ? `I modelli non concordano: ${label(v.best.id)} prevede ${Math.round(v.best.cover)}%, ${label(v.worst.id)} ${Math.round(v.worst.cover)}%.`
+        : `I modelli sono abbastanza d'accordo.`;
+    if(v.fog >= 50) why += ' Occhio alla nebbia: aria umida e vento debole.';
+    if(v.fog == null) why += ' Mancano i dati per stimare la nebbia.';
+    if(v.excluded.length) why += ` Esclusi per dati incompleti: ${v.excluded.map(label).join(', ')}.`;
+  }
+  const demo = state.source === 'demo';
+  $('vDemo').hidden = !demo;
+  document.querySelector('.verdict').classList.toggle('demo', demo);
+  $('vWhy').textContent = why;
+  // Dew warning: text only, it never changes the colour of the light
+  const dew = (v.level === 'g' || v.level === 'y') && v.minSpread != null && v.minSpread < DEW_WARN;
+  $('vDew').hidden = !dew;
+  $('vDew').textContent = dew ? `Possibile condensa: uno scarto di ${degrees(v.minSpread)} dalla rugiada. Porta le fasce anticondensa.` : '';
+  $('vFacts').innerHTML = [
+    ['Modelli usati', v.n+' su '+MODELS.length],
+    ['Differenza tra modelli', v.disagree==null ? 'n.d.' : Math.round(v.disagree)+' punti'],
+    ['Rischio nebbia', v.fog==null?'n.d.':v.fog>=70?'alto':v.fog>=40?'medio':'basso'],
+    ['Scarto minimo dalla rugiada', v.minSpread==null ? 'n.d.' : degrees(v.minSpread)],
+  ].map(([k,x]) => `<span class="fact">${k} <b>${x}</b></span>`).join('');
+}
+
+const isRed = () => document.body.classList.contains('redlight');
+const dashOf = m => isRed() ? m.dash : '';
+// Short line sample, used by legend and tooltip: same colour and dash as in the chart
+const swatch = m => `<svg class="sw" viewBox="0 0 36 10" preserveAspectRatio="xMinYMid slice" aria-hidden="true">
+  <line x1="0" x2="36" y1="5" y2="5" stroke="${css(m.color)}" stroke-width="3" stroke-dasharray="${dashOf(m)}"/></svg>`;
+
+function renderLegend(){
+  $('legend').innerHTML = MODELS.map(m => {
+    const ok = !!state.data.models[m.id];
+    const on = ok && !state.hidden.has(m.id);
+    return `<button type="button" data-id="${m.id}" aria-pressed="${on}" ${ok?'':'disabled'}
+      title="${ok?'Mostra o nascondi':'Nessun dato per questo sito'}">${swatch(m)}<span>${m.label}</span></button>`;
+  }).join('');
+  $('legend').querySelectorAll('button').forEach(b => b.onclick = () => {
+    const id = b.dataset.id, show = state.hidden.has(id);
+    show ? state.hidden.delete(id) : state.hidden.add(id);
+    b.setAttribute('aria-pressed', show);   // the button is not rebuilt, so it keeps the focus
+    renderCharts();
+  });
+}
+
+// Chart geometry in real pixels: the viewBox matches the on-screen size, so text is never scaled
+const PAD = { l:42, r:12, t:8, b:24 };
+
+// Generic SVG line chart. series: [{color, values, dash, width}], yMax, yUnit
+function lineChart({series, yMin=0, yMax=100, unit='%', height=150, bands=[], width, title=''}){
+  const W=width, H=height, {l:L, r:R, t:T, b:B}=PAD, n=state.data.time.length;
+  const x = i => L + i*(W-L-R)/(n-1), y = v => T + (1-(v-yMin)/(yMax-yMin))*(H-T-B);
+  let s = `<svg viewBox="0 0 ${W} ${H}" height="${H}" role="img" tabindex="0" aria-label="${title}. Frecce sinistra e destra per leggere i valori.">`;
+  // night shading
+  let i0=null;
+  state.data.time.forEach((t,i)=>{ if(isNight(t)&&i0===null) i0=i; if((!isNight(t)||i===n-1)&&i0!==null){
+    s += `<rect x="${x(i0)}" y="${T}" width="${x(i)-x(i0)}" height="${H-T-B}" fill="${css('--night')}"/>`; i0=null; }});
+  const nowI = state.data.time.indexOf(romeNow().slice(0,13)+':00');
+  if(nowI >= 0) s += `<line x1="${x(nowI)}" x2="${x(nowI)}" y1="${T}" y2="${H-B}" stroke="${css('--accent')}" stroke-width="1.5" stroke-dasharray="4 3"/>
+    <text x="${x(nowI)+4}" y="${T+11}" style="fill:${css('--accent')}">ora</text>`;
+  bands.forEach(b => s += `<rect x="${L}" y="${y(b.to)}" width="${W-L-R}" height="${y(b.from)-y(b.to)}" fill="${b.color}" opacity=".16"/>`);
+  [yMin,(yMin+yMax)/2,yMax].forEach(v => s += `<line x1="${L}" x2="${W-R}" y1="${y(v)}" y2="${y(v)}" stroke="${css('--line')}"/>
+    <text x="${L-6}" y="${y(v)+4}" text-anchor="end">${Math.round(v)}${unit}</text>`);
+  // Hour labels every 6 h, or every 12 h when they would touch each other
+  const step = (W-L-R)/(n-1)*6 >= 48 ? 6 : 12;
+  state.data.time.forEach((t,i)=>{ const h=+t.slice(11,13); if(h%step===0)
+    s += `<text x="${x(i)}" y="${H-6}" text-anchor="middle">${h===0?t.slice(8,10)+'/'+t.slice(5,7):h+':00'}</text>`; });
+  series.forEach(se => {
+    // One line per run of consecutive values: missing hours stay as gaps
+    const runs = [[]];
+    se.values.forEach((v,i) => { if(v==null) runs.push([]);
+      else runs.at(-1).push(`${x(i).toFixed(1)},${y(Math.max(yMin,Math.min(yMax,v))).toFixed(1)}`); });
+    runs.filter(r => r.length).forEach(r => {
+      // A lone hour is drawn as a dot (zero-length line with round caps)
+      s += `<polyline points="${(r.length > 1 ? r : [r[0],r[0]]).join(' ')}" fill="none" stroke="${se.color}" stroke-width="${se.width||2.2}" stroke-linejoin="round" ${r.length > 1 ? '' : 'stroke-linecap="round"'} ${r.length > 1 && se.dash ? `stroke-dasharray="${se.dash}"` : ''}/>`;
+    });
+  });
+  // Vertical marker for the hour shown in the tooltip
+  s += `<line class="cursor" y1="${T}" y2="${H-B}" stroke="${css('--text')}" stroke-width="1.5" visibility="hidden"/>`;
+  return s + '</svg>';
+}
+
+function visibleModels(){ return MODELS.filter(m => state.data.models[m.id] && !state.hidden.has(m.id)); }
+
+let chartWidth = 0;
+function renderCharts(){
+  hideTip();
+  const width = $('charts').clientWidth;
+  if(width < 100) return;   // not laid out yet: the ResizeObserver below draws later
+  chartWidth = width;
+  const height = width < 600 ? 150 : 180;
+  const line = (m, values) => ({ color: css(m.color), dash: dashOf(m), values });
+  $('charts').innerHTML = LAYERS.map(layer => `<div class="chart" data-layer="${layer.key}">
+    <div class="ttl"><span>${layer.label}</span><span>% di cielo coperto</span></div>
+    ${lineChart({ width, height, title: layer.label, series: visibleModels().map(m => line(m, state.data.models[m.id][layer.key])) })}
+  </div>`).join('');
+  // Fog chart: T-Td spread per model + average fog risk
+  const ms = visibleModels();
+  const spread = m => state.data.time.map((_,i) => spreadAt(state.data.models[m.id], i));
+  $('fogChart').innerHTML = `<div class="chart" data-layer="spread">
+    <div class="ttl"><span>Scarto temperatura – punto di rugiada</span><span>fascia in basso (0–2°) = rischio condensa</span></div>
+    ${lineChart({ width, height, title:'Scarto temperatura – punto di rugiada', series: ms.map(m => line(m, spread(m))), yMin:0, yMax:8, unit:'°',
+      bands:[{from:0,to:2,color:css('--red')}] })}</div>
+    <div class="chart" data-layer="fog">
+    <div class="ttl"><span>Punteggio nebbia (0–100)</span><span>media dei modelli, stima sperimentale</span></div>
+    ${lineChart({ width, height: height-30, title:'Punteggio nebbia', unit:'', series:[{color:css('--accent'), width:3, values: state.data.time.map((_,i)=> avg(known(Object.values(state.data.models).map(h=>fogRisk(h,i)))))}] })}</div>`;
+  bindTips();
+}
+
+// ---------- Tooltip: mouse hover, tap, horizontal drag, arrow keys ----------
+let tipChart = null, tipIndex = 0;
+function hideTip(){
+  $('tip').style.display = 'none';
+  tipChart?.querySelector('.cursor')?.setAttribute('visibility','hidden');
+  tipChart = null;
+}
+
+// pointer: mouse position to follow; without it (touch, keyboard) the box stays clear of the chart
+function showTip(svg, i, pointer){
+  if(tipChart && tipChart !== svg) hideTip();
+  tipChart = svg; tipIndex = i;
+  const tip = $('tip'), box = svg.getBoundingClientRect(), n = state.data.time.length;
+  const x = PAD.l + i*(svg.viewBox.baseVal.width-PAD.l-PAD.r)/(n-1);
+  const cursor = svg.querySelector('.cursor');
+  cursor.setAttribute('x1', x); cursor.setAttribute('x2', x); cursor.setAttribute('visibility','visible');
+  const layer = svg.closest('.chart').dataset.layer;
+  const t = state.data.time[i];
+  const rows = visibleModels().map(m => {
+    const h = state.data.models[m.id];
+    const raw = layer==='spread' ? spreadAt(h,i) : layer==='fog' ? fogRisk(h,i) : h[layer][i];
+    const v = raw==null ? 'n.d.' : layer==='spread' ? degrees(raw) : layer==='fog' ? raw+'' : raw+'%';
+    return `<div class="row">${swatch(m)}<span>${m.label}</span><b>${v}</b></div>`;
+  }).join('');
+  tip.innerHTML = `<b>${t.slice(8,10)}/${t.slice(5,7)} ore ${t.slice(11,16)}</b>${rows}`;
+  tip.style.display = 'block';
+  const w = tip.offsetWidth, h = tip.offsetHeight, vw = document.documentElement.clientWidth;
+  let left, top;
+  if(pointer){
+    left = pointer.clientX+14;
+    top = pointer.clientY+14+h > innerHeight ? pointer.clientY-14-h : pointer.clientY+14;
+  } else {
+    // Above the chart if there is room, otherwise below: the finger never hides the values
+    left = box.left + x - w/2;
+    const above = box.top-8-h, below = box.bottom+8;
+    top = above >= 8 ? above : below+h <= innerHeight-8 ? below : above;
+  }
+  tip.style.left = Math.max(8, Math.min(left, vw-w-8))+'px';
+  tip.style.top = Math.max(8, Math.min(top, innerHeight-h-8))+'px';
+}
+
+function bindTips(){
+  document.querySelectorAll('.chart svg').forEach(svg => {
+    const n = state.data.time.length;
+    const indexAt = e => {
+      const box = svg.getBoundingClientRect();
+      return Math.max(0, Math.min(n-1, Math.round((e.clientX-box.left-PAD.l)/(box.width-PAD.l-PAD.r)*(n-1))));
+    };
+    let start = null, dragging = false;
+    svg.onpointerdown = e => {
+      start = { x:e.clientX, y:e.clientY }; dragging = false;
+      if(e.pointerType === 'mouse') showTip(svg, indexAt(e), e);
+    };
+    svg.onpointermove = e => {
+      if(e.pointerType === 'mouse') return showTip(svg, indexAt(e), e);
+      if(!start) return;
+      // A finger starts reading only on a mostly horizontal movement; vertical ones scroll the page
+      const dx = Math.abs(e.clientX-start.x), dy = Math.abs(e.clientY-start.y);
+      if(!dragging && dx > 8 && dx > dy){ dragging = true; svg.setPointerCapture(e.pointerId); }
+      if(dragging) showTip(svg, indexAt(e));
+    };
+    svg.onpointerup = e => {
+      if(e.pointerType !== 'mouse' && start && !dragging && Math.hypot(e.clientX-start.x, e.clientY-start.y) < 12)
+        showTip(svg, indexAt(e));
+      start = null;
+    };
+    svg.onpointercancel = () => start = null;
+    svg.onpointerleave = e => { if(e.pointerType === 'mouse') hideTip(); };
+    svg.onkeydown = e => {
+      const move = { ArrowLeft:-1, ArrowRight:1 }[e.key];
+      if(!move) return;
+      e.preventDefault();
+      const from = tipChart === svg ? tipIndex + move : 0;
+      showTip(svg, Math.max(0, Math.min(n-1, from)));
+    };
+    svg.onblur = () => { if(tipChart === svg) hideTip(); };
+  });
+}
+// Tapping elsewhere, scrolling the page or Escape closes the tooltip
+document.addEventListener('pointerdown', e => { if(!e.target.closest('.chart svg')) hideTip(); });
+document.addEventListener('keydown', e => { if(e.key === 'Escape') hideTip(); });
+addEventListener('scroll', hideTip, { passive:true });
+// Redraw when the width changes (rotation, window resize); height-only changes are ignored
+new ResizeObserver(() => { if(state.data && $('charts').clientWidth !== chartWidth) renderCharts(); }).observe($('charts'));
+
+// ---------- Diary (localStorage) ----------
+const KEY = 'banconubi.diary.v1';
+const loadDiary = () => { try { return JSON.parse(localStorage.getItem(KEY)) || []; } catch { return []; } };
+const saveDiary = a => { try { localStorage.setItem(KEY, JSON.stringify(a)); } catch {} };
+
+// Stored values stay as they are (CSV, scoring); only what is shown changes
+const SKY_LABELS = { sereno:'Sereno', velato:'Velato', parziale:'A tratti', coperto:'Coperto', nebbia:'Nebbia' };
+const shortDate = d => `${d.slice(8,10)}/${d.slice(5,7)}/${d.slice(0,4)}`;
+
+function renderDiary(){
+  const all = loadDiary().filter(e => e.site === state.site.id).reverse();
+  $('entries').innerHTML = all.length ? all.map(e =>
+    `<div><span>${shortDate(e.date)}</span><span>${SKY_LABELS[e.sky] ?? e.sky}</span><span>${'★'.repeat(e.quality)}${'☆'.repeat(5-e.quality)}</span></div>`).join('')
+    : '<p class="note">Nessuna serata salvata per questo luogo.</p>';
+  // Which model was closest to reality? (needs a few entries)
+  const skyToCover = { sereno:5, velato:35, parziale:50, coperto:95, nebbia:100 };
+  const scores = {};
+  all.forEach(e => Object.entries(e.forecast||{}).forEach(([id,c]) => {
+    if(Number.isFinite(c)) (scores[id] ||= []).push(Math.abs(c - skyToCover[e.sky]));
+  }));
+  // A model with too few logged nights is not ranked
+  const ranked = Object.entries(scores).filter(([,a]) => a.length >= MIN_RANK_NIGHTS)
+    .map(([id,a])=>[id,avg(a)]).sort((a,b)=>a[1]-b[1]);
+  $('bestModel').textContent = ranked.length
+    ? `Finora il modello più vicino al tuo cielo è ${label(ranked[0][0])} (errore medio ${Math.round(ranked[0][1])} punti). Con poche serate è solo un indizio.`
+    : all.length >= MIN_RANK_NIGHTS
+      ? 'Nessun modello ha ancora abbastanza serate con previsione per un confronto.'
+      : `Dopo 3 serate compare un primo confronto tra i modelli (${all.length}/3).`;
+}
+
+function setupDiary(){
+  $('stars').innerHTML = [1,2,3,4,5].map(n=>`<button type="button" data-n="${n}" aria-label="${n} ${n===1?'stella':'stelle'}" aria-pressed="false">☆</button>`).join('');
+  $('stars').onclick = e => { const n = +e.target.dataset.n; if(!n) return; state.quality = n;
+    $('stars').querySelectorAll('button').forEach(b => { b.classList.toggle('sel', +b.dataset.n <= n);
+      b.textContent = +b.dataset.n <= n ? '★' : '☆';   // shape, not only colour (red-light mode)
+      b.setAttribute('aria-pressed', +b.dataset.n === n); }); };
+  $('skySeg').onclick = e => { const v = e.target.dataset.v; if(!v) return; state.sky = v;
+    $('skySeg').querySelectorAll('button').forEach(b => b.setAttribute('aria-pressed', b.dataset.v === v)); };
+  $('saveEntry').onclick = () => {
+    if(!state.sky || !state.quality){ $('saveMsg').textContent = 'Per salvare, scegli sia il cielo sia le stelle.'; return; }
+    const day = diaryDay(), v = verdict(state.full, day);
+    if(!v.idx.length){ $('saveMsg').textContent = 'Previsioni scadute: tocca ↻ Aggiorna e riprova.'; return; }
+    const forecast = {};
+    Object.keys(state.full.models).forEach(id => {
+      const cover = nightValues(state.full.models[id], v.idx, hourCover);
+      if(cover) forecast[id] = Math.round(avg(cover));
+    });
+    const all = loadDiary();
+    // calc:2 marks entries saved after the "wrong night" fix
+    const entry = { date: day, site: state.site.id, sky: state.sky,
+      quality: state.quality, verdict: v.level, forecast, source: state.source, calc: 2 };
+    // One entry per night and site: saving again corrects it
+    const at = all.findLastIndex(e => e.date === day && e.site === entry.site);
+    if(at >= 0){
+      const old = all[at];
+      // Keep the first real forecast, the closest to the moment of the decision
+      if(old.calc === 2 && old.source === 'live' && Object.keys(old.forecast || {}).length)
+        Object.assign(entry, { forecast: old.forecast, verdict: old.verdict, source: old.source });
+      all[at] = entry;
+    } else all.push(entry);
+    saveDiary(all);
+    const noForecast = Object.keys(entry.forecast).length ? '' : ' Senza previsioni: nessun modello aveva dati sufficienti.';
+    $('saveMsg').textContent = `${at >= 0 ? 'Aggiornata' : 'Salvata'} la serata del ${day.slice(8,10)}/${day.slice(5,7)}.${noForecast}`; renderDiary();
+  };
+  $('exportCsv').onclick = () => {
+    const all = loadDiary();
+    const cols = ['date','site','sky','quality','verdict','source',...MODELS.map(m=>m.id)];
+    const csv = [cols.join(',')].concat(all.map(e => cols.map(c => e[c] ?? e.forecast?.[c] ?? '').join(','))).join('\n');
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob([csv], {type:'text/csv'}));
+    a.download = 'diario-banco-nubi.csv'; a.click();
+  };
+}
+
+// ---------- Boot ----------
+// Charts show 48 h from today 00:00; the logic also needs yesterday (night in progress, diary)
+function setData(full){
+  const today = romeNow().slice(0,10);
+  const start = Math.max(0, full.time.findIndex(t => t.startsWith(today)));
+  const cut = a => a.slice(start, start+48);
+  state.full = full;
+  state.data = { time: cut(full.time), models: Object.fromEntries(Object.entries(full.models).map(
+    ([id,h]) => [id, Object.fromEntries(Object.entries(h).map(([k,a]) => [k, cut(a)]))])) };
+}
+
+function renderAll(){
+  if(!state.full) return;   // still loading the first time
+  renderLegend();
+  renderVerdict(verdict(state.full));
+  renderCharts();
+  renderDiary();
+}
+
+let loadSeq = 0; // only the latest request may update the page (site changed meanwhile)
+async function load(){
+  const seq = ++loadSeq, site = state.site;
+  $('srcBadge').textContent = 'carico…'; $('srcBadge').className = 'badge';
+  try {
+    const full = await loadLive(site);
+    if(seq !== loadSeq) return;
+    setData(full); state.source = 'live';
+    $('srcBadge').textContent = 'dati reali'; $('srcBadge').className = 'badge live';
+  } catch(err) {
+    if(seq !== loadSeq) return;
+    console.warn('Live data unavailable, using demo data:', err);
+    setData(demoData(site)); state.source = 'demo';
+    $('srcBadge').textContent = 'dati di esempio'; $('srcBadge').className = 'badge demo';
+  }
+  renderAll();
+}
+
+const syncSites = () => $('sites').querySelectorAll('button').forEach(b => b.setAttribute('aria-pressed', b.dataset.id === state.site.id));
+$('sites').innerHTML = SITES.map(s => `<button type="button" data-id="${s.id}" title="${s.name}">${s.short}</button>`).join('');
+$('sites').onclick = e => {
+  const site = SITES.find(s => s.id === e.target.dataset.id);
+  if(!site || site === state.site) return;
+  state.site = site; syncSites(); load();
+};
+syncSites();
+// Browser bar follows the page background, red-light mode included
+const syncThemeColor = () => $('themeColor').content = css('--bg');
+syncThemeColor();
+$('reload').onclick = load;
+// Red-light choice is remembered in its own key, separate from the diary
+const RED_KEY = 'banconubi.redlight';
+const setRed = on => {
+  document.body.classList.toggle('redlight', on);
+  document.documentElement.classList.toggle('redlight', on);
+  $('redBtn').setAttribute('aria-pressed', on);
+  syncThemeColor();
+};
+setRed(document.documentElement.classList.contains('redlight'));   // set by the script in <head>
+$('redBtn').onclick = () => {
+  const on = !isRed();
+  setRed(on);
+  try { localStorage.setItem(RED_KEY, on ? '1' : '0'); } catch {}
+  renderAll();
+};
+setupDiary();
+load();
+</script>
+</body>
+</html>
